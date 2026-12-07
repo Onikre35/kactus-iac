@@ -6,3 +6,7 @@ resources:
 # Référence DSI exigée sur chaque ressource (cahier, §VI).
 commonAnnotations:
   dsi.kactus/dossier: KCT-2026-1911
+# Image épinglée par son empreinte (tag 0.41.2 vérifié le 2026-12-07).
+images:
+  - name: docker.io/bitnami/sealed-secrets-controller
+    digest: sha256:e63ec6ec2b12a471bf781081bd370a93ca7b7b3999e5b9243341379aeb801d0b
