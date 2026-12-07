@@ -3,7 +3,7 @@
 Une entrée par écart au cahier des charges ou par choix structurant.
 Format : **proposé** (ce que demandait le cahier) · **retenu** (ce que j'ai fait) · **pourquoi**.
 
-> Brouillon tenu sur le poste. Il sera placé à la racine du dépôt `kactus-iac` au premier commit (phase 0.5).
+> Version de référence : ce fichier, à la racine du dépôt `kactus-iac`. Toute modification passe par un commit.
 
 ---
 
@@ -68,6 +68,8 @@ Format : **proposé** (ce que demandait le cahier) · **retenu** (ce que j'ai fa
   - `kubeseal` chiffre avec la clé publique, et seul le SealedSecret chiffré va dans Git.
   - Le fichier `controller.yaml` de l'éditeur est conservé tel quel ; l'annotation DSI est ajoutée par Kustomize.
   - Le client `kubeseal` est vérifié par SHA-256.
+  - L'image du contrôleur est épinglée par son empreinte (`sha256:e63ec6ec…`) grâce à `images:` dans Kustomize. Cet épinglage avait été oublié au premier commit ; la vérification l'a détecté, et il a été corrigé par un commit `fix`.
+  - La clé privée du contrôleur est sauvegardée **hors du dépôt**, sur la VM (`~/sauvegardes`, droits 600). On la restaure avant toute réinstallation du contrôleur.
 - **Pourquoi** :
   - on respecte l'esprit de l'exigence (tout est dans Git) sans exposer aucun secret ;
   - aucune extension n'est nécessaire dans Argo CD, puisqu'un SealedSecret est un manifeste comme un autre ;
@@ -77,6 +79,29 @@ Format : **proposé** (ce que demandait le cahier) · **retenu** (ce que j'ai fa
   - SOPS + age (la clé reste chez l'administrateur et on peut déchiffrer hors du cluster, mais Argo CD aurait besoin d'un plugin : plus complexe) ;
   - secrets créés à la main hors de Git (contraire au GitOps).
 - **Limites** :
-  - la clé privée vit dans le cluster : si on le recrée sans l'avoir sauvegardée, tous les secrets sont à rechiffrer ; et cette sauvegarde est elle-même un secret, à garder hors du dépôt ;
+  - la clé privée vit dans le cluster ; sa sauvegarde est elle-même un secret. Celle sur la VM couvre un `minikube delete`, mais pas la perte de la VM : en production, on la placerait dans un coffre-fort de secrets ;
   - un secret déjà commité en clair n'est jamais rattrapé par le chiffrement : il faut changer le mot de passe ;
   - la release fournit aussi des signatures cosign (authenticité), non vérifiées ici (même limite que D03).
+
+## D08 — Image web : version gravée dans l'image, base épinglée, jetons Docker Hub limités — 2026-12-07
+- **Proposé** : une « image Docker personnalisée et versionnée » dont le site « affiche son numéro de version » ; des images en `latest` ; un compte Docker Hub gratuit.
+- **Retenu** :
+  - base `wordpress:7.1-php8.3-apache` épinglée par son empreinte ; tag de notre image = initiales + numéro (`ka1`, `ka2`…), jamais `latest` ;
+  - version **gravée à la construction** (`kactus-version.txt`) et affichée par un mu-plugin (pied de page + en-tête HTTP `X-Kactus-Version`) ;
+  - étiquettes OCI : version, commit d'origine (`revision`), dépôt source ;
+  - `ka1` construite sur la VM, donc en arm64 seulement ; les versions suivantes seront construites par la CI en multi-architecture ;
+  - publication avec un jeton Docker Hub « Repo Read & Write » à expiration courte, et `docker logout` après usage. La CI aura son propre jeton.
+- **Pourquoi** :
+  - une version saisie dans WordPress vivrait dans la base et ne prouverait rien après un retour en arrière de l'image (épreuve 2) ;
+  - un mu-plugin ne peut pas être désactivé depuis l'administration ;
+  - l'empreinte rend la construction reproductible : WordPress 7.2 sort le 8 décembre 2026, et `latest` change de sens du jour au lendemain ;
+  - un jeton par usage, c'est le moindre privilège et la révocation ciblée (leçon de l'attaque contre Trivy en mars 2026).
+- **Écarté** :
+  - version tapée dans WordPress ;
+  - tag `latest` ;
+  - mot de passe Docker Hub ;
+  - variante `php-fpm-alpine` + nginx (surface d'attaque plus petite, moins de CVE, mais deux conteneurs à orchestrer : argument à reprendre pour l'épreuve 6).
+- **Limites** :
+  - sur un compte gratuit, le jeton vaut pour tous les dépôts du compte ;
+  - `docker login` stocke le jeton en base64 dans `~/.docker/config.json`, d'où le `logout` ;
+  - le numéro de version est public (information mineure, exigée par le cahier).
