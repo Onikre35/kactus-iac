@@ -59,3 +59,24 @@ Format : **proposé** (ce que demandait le cahier) · **retenu** (ce que j'ai fa
   - clé matérielle FIDO2 (la plus robuste, mais disproportionnée pour le TP) ;
   - GitHub App (trop lourde ici).
 - **Limite** : le nom d'auteur d'un commit se falsifie. Seule la signature des commits prouverait l'auteur (approfondissement possible).
+
+## D07 — Secrets versionnés, mais chiffrés avec Sealed Secrets — 2026-12-07
+- **Proposé** : « ConfigMaps et Secrets […] tous versionnés dans le dépôt Git ». Le dépôt est public, et la direction veut « tout dans notre dépôt GitHub avec mot de passe ».
+- **Problème** : un Secret Kubernetes est seulement **encodé** en base64, pas chiffré. Dans un dépôt public, historique compris, n'importe qui le décode (épreuve 5).
+- **Retenu** : on versionne bien tous les secrets, mais **chiffrés** avec Sealed Secrets v0.41.2.
+  - Le contrôleur, dans le cluster, garde la clé privée.
+  - `kubeseal` chiffre avec la clé publique, et seul le SealedSecret chiffré va dans Git.
+  - Le fichier `controller.yaml` de l'éditeur est conservé tel quel ; l'annotation DSI est ajoutée par Kustomize.
+  - Le client `kubeseal` est vérifié par SHA-256.
+- **Pourquoi** :
+  - on respecte l'esprit de l'exigence (tout est dans Git) sans exposer aucun secret ;
+  - aucune extension n'est nécessaire dans Argo CD, puisqu'un SealedSecret est un manifeste comme un autre ;
+  - le contrôleur est léger.
+- **Écarté** :
+  - Secret en clair (épreuve 5 perdue, et le mot de passe serait compromis pour toujours) ;
+  - SOPS + age (la clé reste chez l'administrateur et on peut déchiffrer hors du cluster, mais Argo CD aurait besoin d'un plugin : plus complexe) ;
+  - secrets créés à la main hors de Git (contraire au GitOps).
+- **Limites** :
+  - la clé privée vit dans le cluster : si on le recrée sans l'avoir sauvegardée, tous les secrets sont à rechiffrer ; et cette sauvegarde est elle-même un secret, à garder hors du dépôt ;
+  - un secret déjà commité en clair n'est jamais rattrapé par le chiffrement : il faut changer le mot de passe ;
+  - la release fournit aussi des signatures cosign (authenticité), non vérifiées ici (même limite que D03).
