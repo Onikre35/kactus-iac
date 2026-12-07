@@ -1,0 +1,61 @@
+# Journal de décisions — Kactus IaC
+
+Une entrée par écart au cahier des charges ou par choix structurant.
+Format : **proposé** (ce que demandait le cahier) · **retenu** (ce que j'ai fait) · **pourquoi**.
+
+> Brouillon tenu sur le poste. Il sera placé à la racine du dépôt `kactus-iac` au premier commit (phase 0.5).
+
+---
+
+## D01 — Machine : VM Ubuntu Server 24.04 ARM64 sur le Mac (UTM) — 2026-11-18
+- **Proposé** : « VM Ubuntu ou Debian, avec accès à Internet ».
+- **Retenu** : Ubuntu Server 24.04 LTS ARM64, sans interface graphique, 6 Go de RAM, 4 CPU, sous UTM sur un Mac M1.
+- **Pourquoi** : conforme au cahier ; Ubuntu est la distribution la mieux documentée ; sans bureau, la mémoire reste pour le cluster.
+- **Conséquences** : cluster de 4 Go seulement (6 − 2) ; architecture ARM64, donc images à vérifier, image web à construire en multi-architecture et annexe A à émuler (D04) ; un seul nœud, donc pas de vraie haute disponibilité.
+
+## D02 — Docker Engine depuis le dépôt officiel de Docker — 2026-11-18
+- **Proposé** : « Docker Engine pour construire l'image de l'application web ».
+- **Retenu** : paquets `docker-ce` du dépôt officiel de Docker (signé), ni `docker.io` d'Ubuntu ni snap (`bootstrap/01-docker.sh`). L'utilisateur `kactus` est dans le groupe `docker`.
+- **Pourquoi** : versions à jour et compatibilité avec minikube. Le groupe `docker` donne de fait les droits root sur la VM : accepté sur une VM de TP mono-utilisateur, à refuser en production.
+
+## D03 — kubectl et minikube : binaires officiels, versions épinglées, empreintes vérifiées — 2026-12-07
+- **Proposé** : minikube imposé ; rien sur la manière de l'installer.
+- **Retenu** : kubectl v1.37.3 et minikube v1.39.0, téléchargés depuis dl.k8s.io et GitHub, vérifiés par SHA-256 (`bootstrap/02-kubectl-minikube.sh`).
+- **Pourquoi** : reproductibilité, même logique que le refus du tag `latest` ; kubectl doit rester à une version mineure près du cluster (Kubernetes v1.37.0 par défaut avec minikube 1.39.0).
+- **Limite** : le fichier `.sha256` vient du même serveur que le binaire. Il prouve l'intégrité du téléchargement, pas l'authenticité de la source (il faudrait une signature).
+
+## D04 — Annexe A sur une VM ARM64 : émulation amd64 plutôt que changement d'image — 2026-12-07
+- **Proposé** : « Ajoutez-le tel quel » ; l'image `polinux/stress` n'est publiée que pour amd64.
+- **Constaté** : sans émulation, `exec format error` (image `linux/amd64`, digest `sha256:b6144f84f9c15dac80deb48d3a646b55c7043ab1d83ea0a697c09097aaad21aa`).
+- **Retenu** : émulation QEMU (paquets Ubuntu `qemu-user-static` et `binfmt-support`), enregistrée dans le noyau avec le drapeau F (`bootstrap/03-emulation-amd64.sh`). Le manifeste de l'éditeur reste intact. Test réussi : `stress 1.0.4`, cycle de 64 Mo pendant 10 s.
+- **Pourquoi** : respecte « tel quel » ; l'écart porte sur la VM, pas sur le livrable de l'éditeur. L'émulation ralentit le CPU, mais la mémoire allouée est réelle : l'épreuve 7, qui porte sur la pression mémoire, reste significative.
+- **Écarté** : remplacer l'image par une image multi-architecture avec Kustomize (on changerait le logiciel livré par l'éditeur) ; image `tonistiigi/binfmt` (conteneur `--privileged` venu de Docker Hub, à relancer après chaque redémarrage).
+- **Vérifié** : l'enregistrement survit au redémarrage de la VM (noyau 6.8.0-155) ; l'image tourne aussi dans le cluster (`kubectl run` avec l'image épinglée par son digest → `stress 1.0.4`), car le nœud minikube partage le noyau de la VM.
+
+## D05 — Réseau : minikube sans autre option, le CNI par défaut applique les NetworkPolicy — 2026-12-07
+- **Proposé** : minikube « démarré avec la seule option de mémoire, sans aucune autre option » ; « seule l'application web peut joindre la base de données ».
+- **Hypothèse de départ** : le CNI par défaut n'applique pas les NetworkPolicy, donc il faudrait `--cni=calico` (écart). La page « Network Policy » de la documentation minikube l'affirme encore.
+- **Constaté** (minikube v1.39.0, Kubernetes v1.37.0, containerd 2.3.4, CNI kindnet), dans un namespace de test :
+  1. sans règle, un Pod étranger joint la cible ;
+  2. avec une règle « tout interdire » en entrée : `download timed out` ;
+  3. règle retirée : l'accès revient, la règle était donc bien la cause du blocage ;
+  4. interdiction + exception « Pods `app=wordpress`, TCP 80 » : l'attaquant est bloqué, un Pod étiqueté `app=wordpress` passe.
+- **Retenu** : `minikube start --memory=4g`, sans autre option. Pas de Calico : le cahier est respecté à la lettre.
+- **Pourquoi** : le kindnet récent intègre kube-network-policies et applique les règles standard. Calico consommerait de la mémoire en plus sur un cluster de 4 Go, sans bénéfice pour nos besoins.
+- **Limites** : une règle réseau fait confiance aux étiquettes, donc quiconque peut créer un Pod étiqueté `app=wordpress` passe : il faut maîtriser qui crée des Pods (tout par Git et Argo CD, droits RBAC). Le filtrage du trafic sortant n'est pas encore testé (phase 4). Le comportement dépend de la version : à retester à chaque montée de version de minikube. Calico reste le plan B (règles de refus explicites, journalisation).
+
+## D06 — Accès de la VM à GitHub : clé de déploiement SSH durcie — 2026-12-07
+- **Proposé** : un dépôt GitHub public `kactus-iac` ; rien sur la manière d'y accéder.
+- **Retenu** : une clé SSH ed25519 dédiée, ajoutée comme **clé de déploiement** du seul dépôt `kactus-iac` (avec écriture). Elle est protégée par une phrase de passe et datée dans son titre, puis révoquée en fin de TP. L'empreinte de GitHub est vérifiée au premier contact. La branche `main` est protégée (pas d'écrasement d'historique, pas de suppression). L'identité Git utilise l'adresse noreply de GitHub.
+- **Pourquoi** :
+  - moindre privilège : la clé ouvre un seul dépôt, alors qu'une clé de compte les ouvre tous ;
+  - la phrase de passe rend une clé volée inutilisable ;
+  - la branche protégée limite les dégâts à des ajouts traçables ;
+  - l'adresse noreply évite de publier une adresse personnelle dans un dépôt public.
+- **Écarté** :
+  - clé du compte (portée trop large) ;
+  - jeton fine-grained en HTTPS (il expire, mais c'est un secret « au porteur », souvent stocké en clair) ;
+  - transfert d'agent SSH (root sur la VM peut s'en servir pendant la session) ;
+  - clé matérielle FIDO2 (la plus robuste, mais disproportionnée pour le TP) ;
+  - GitHub App (trop lourde ici).
+- **Limite** : le nom d'auteur d'un commit se falsifie. Seule la signature des commits prouverait l'auteur (approfondissement possible).

@@ -1,0 +1,19 @@
+# --- Secrets : JAMAIS de secret en clair (dépôt public, historique compris) ---
+.env
+*.env
+*.key
+*.pem
+*.p12
+*.unsealed.yaml
+secrets-en-clair/
+*recovery-codes*
+kubeconfig
+# --- Fichiers système et éditeurs ---
+.DS_Store
+*.swp
+*~
+.vscode/
+.idea/
+# --- Fichiers temporaires ---
+*.tmp
+*.log
