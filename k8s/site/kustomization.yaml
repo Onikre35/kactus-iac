@@ -1,0 +1,28 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# Site Kactus : WordPress (2 réplicas) + MariaDB (1 réplica), dans le namespace kactus-ka.
+namespace: kactus-ka
+resources:
+  - namespace.yaml
+  - mariadb-config.yaml
+  - mariadb-sealedsecret.yaml      # généré et chiffré par scripts/sceller-secrets-site.sh
+  - mariadb-service.yaml
+  - mariadb-statefulset.yaml
+  - wordpress-config.yaml
+  - wordpress-sealedsecret.yaml    # généré et chiffré par scripts/sceller-secrets-site.sh
+  - wordpress-pvc.yaml
+  - wordpress-deployment.yaml
+  - wordpress-service.yaml
+# Référence DSI exigée sur chaque ressource (cahier, §VI).
+commonAnnotations:
+  dsi.kactus/dossier: KCT-2026-1911
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: kactus
+    includeSelectors: false
+# Images épinglées par empreinte : on sait exactement ce qui tourne (épreuve 6).
+images:
+  - name: onikr3/kactus-wordpress
+    digest: sha256:dd27d592aa60a1d868a67b1bc37555988c36ac6bdb6bdcbb799165f87bd1b949   # ka1
+  - name: mariadb
+    digest: sha256:627879448e584e4483ca080e2278c504e222324a745185b4e313a4e9a5ae3bba                                                         # mariadb:12.3 (LTS)

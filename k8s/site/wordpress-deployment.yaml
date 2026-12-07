@@ -1,0 +1,72 @@
+# Site web WordPress : 2 réplicas interchangeables (le code vient de l'image, pas du volume).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wordpress
+  labels:
+    app.kubernetes.io/name: wordpress
+    app.kubernetes.io/component: site-web
+spec:
+  replicas: 2
+  revisionHistoryLimit: 7          # paramétrage DSI : 7 révisions d'historique
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0            # jamais moins de 2 Pods prêts pendant une mise à jour
+      maxSurge: 1                  # on ajoute le nouveau Pod avant de retirer l'ancien
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: wordpress
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: wordpress
+        app.kubernetes.io/component: site-web
+    spec:
+      automountServiceAccountToken: false   # pas de jeton Kubernetes à voler dans le Pod (épreuve 4)
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: wordpress
+          image: onikr3/kactus-wordpress:ka1   # épinglée par digest dans kustomization.yaml
+          ports:
+            - name: http
+              containerPort: 80
+          envFrom:
+            - configMapRef:
+                name: wordpress-config
+            - secretRef:
+                name: wordpress-secrets      # clés et sels identiques pour les 2 réplicas
+          env:
+            - name: WORDPRESS_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: mariadb-secrets
+                  key: MARIADB_PASSWORD
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 384Mi
+          readinessProbe:                    # prêt = WordPress répond (base comprise)
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:                     # vivant = Apache répond (fichier statique, sans la base)
+            httpGet:
+              path: /kactus-version.txt
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          volumeMounts:
+            - name: uploads
+              mountPath: /var/www/html/wp-content/uploads
+      volumes:
+        - name: uploads
+          persistentVolumeClaim:
+            claimName: wordpress-uploads

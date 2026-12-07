@@ -1,0 +1,78 @@
+# Base de données MariaDB.
+# StatefulSet à 1 SEUL réplica : écart volontaire au cahier (2 réplicas demandés).
+# Deux Pods sur le même volume corrompent les fichiers ; sur deux volumes, les données divergent.
+# Voir DECISIONS.md (décision sur la base de données).
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: mariadb
+  labels:
+    app.kubernetes.io/name: mariadb
+    app.kubernetes.io/component: base-de-donnees
+spec:
+  serviceName: mariadb
+  replicas: 1
+  revisionHistoryLimit: 7          # paramétrage DSI, appliqué aussi au StatefulSet
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: mariadb
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: mariadb
+        app.kubernetes.io/component: base-de-donnees
+    spec:
+      automountServiceAccountToken: false   # la base n'a pas besoin de parler à l'API Kubernetes
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: mariadb
+          image: mariadb:12.3                # LTS ; épinglée par digest dans kustomization.yaml
+          ports:
+            - name: mysql
+              containerPort: 3306
+          envFrom:
+            - configMapRef:
+                name: mariadb-config
+          env:
+            - name: MARIADB_ROOT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: mariadb-secrets
+                  key: MARIADB_ROOT_PASSWORD
+            - name: MARIADB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: mariadb-secrets
+                  key: MARIADB_PASSWORD
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          readinessProbe:                    # prête = la base accepte les connexions
+            exec:
+              command: ["healthcheck.sh", "--connect", "--innodb_initialized"]
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:                     # vivante = le port 3306 répond
+            tcpSocket:
+              port: mysql
+            initialDelaySeconds: 60
+            periodSeconds: 20
+          volumeMounts:
+            - name: donnees
+              mountPath: /var/lib/mysql
+  volumeClaimTemplates:                      # un volume persistant dédié, qui survit au Pod
+    - metadata:
+        name: donnees
+        annotations:
+          dsi.kactus/dossier: KCT-2026-1911
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 2Gi

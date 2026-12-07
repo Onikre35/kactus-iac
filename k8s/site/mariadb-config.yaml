@@ -1,0 +1,8 @@
+# Paramètres NON secrets de la base (versionnés en clair : ce n'est pas un secret).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mariadb-config
+data:
+  MARIADB_DATABASE: wordpress
+  MARIADB_USER: wordpress

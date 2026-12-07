@@ -1,0 +1,12 @@
+# Volume persistant des fichiers envoyés (images des articles : wp-content/uploads).
+# ReadWriteOnce = un seul NŒUD ; nos 2 Pods sont sur le même nœud, ils le partagent.
+# En production multi-nœuds : ReadWriteMany (NFS, CephFS) ou stockage objet.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: wordpress-uploads
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 1Gi

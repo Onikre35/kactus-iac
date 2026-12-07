@@ -1,0 +1,9 @@
+# Namespace du site Kactus (cahier : « kactus- suivi de vos initiales »).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kactus-ka
+  labels:
+    app.kubernetes.io/part-of: kactus
+  annotations:
+    dsi.kactus/dossier: KCT-2026-1911

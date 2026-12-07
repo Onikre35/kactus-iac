@@ -1,0 +1,16 @@
+# Service « headless » (sans IP virtuelle) : nom DNS stable « mariadb » vers le Pod de la base.
+# Port 3306 jamais exposé hors du cluster (pas de NodePort).
+apiVersion: v1
+kind: Service
+metadata:
+  name: mariadb
+  labels:
+    app.kubernetes.io/name: mariadb
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: mariadb
+  ports:
+    - name: mysql
+      port: 3306
+      targetPort: mysql
