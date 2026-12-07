@@ -51,18 +51,24 @@ spec:
             limits:
               cpu: 500m
               memory: 384Mi
-          readinessProbe:                    # prêt = WordPress répond (base comprise)
+          # Les sondes ne vérifient que ce que le Pod maîtrise lui-même (Apache sert ses fichiers).
+          # Correctif du 2026-12-07 : la readiness sur "/" suivait les redirections de WordPress
+          # (vers la page d'installation, qui appelle api.wordpress.org, puis vers l'URL publique
+          # http://localhost:8080) et échouait sur les 2 Pods à la fois → site entier injoignable.
+          readinessProbe:                    # prêt = Apache sert les fichiers du Pod
             httpGet:
-              path: /
+              path: /kactus-version.txt
               port: http
-            initialDelaySeconds: 10
+            initialDelaySeconds: 5
             periodSeconds: 10
-          livenessProbe:                     # vivant = Apache répond (fichier statique, sans la base)
+            timeoutSeconds: 3
+          livenessProbe:                     # vivant = Apache répond (sinon : redémarrage)
             httpGet:
               path: /kactus-version.txt
               port: http
             initialDelaySeconds: 30
             periodSeconds: 20
+            timeoutSeconds: 3
           volumeMounts:
             - name: uploads
               mountPath: /var/www/html/wp-content/uploads
