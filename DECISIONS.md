@@ -105,3 +105,33 @@ Format : **proposé** (ce que demandait le cahier) · **retenu** (ce que j'ai fa
   - sur un compte gratuit, le jeton vaut pour tous les dépôts du compte ;
   - `docker login` stocke le jeton en base64 dans `~/.docker/config.json`, d'où le `logout` ;
   - le numéro de version est public (information mineure, exigée par le cahier).
+
+## D09 — Site et base : 1 réplica pour la base, 2 pour WordPress, accès par NodePort et tunnel SSH — 2026-12-07
+- **Proposé** : « tous les services, base de données comprise, sont déployés avec 2 réplicas » (objectif 99,99 %) ; « chaque service déployé doit être accessible via les ports adéquats ».
+- **Retenu** :
+  - **base** : MariaDB 12.3 LTS en StatefulSet à **1 réplica**, volume persistant de 2 Gi, Service *headless* (le port 3306 n'est jamais exposé hors du cluster) ;
+  - **WordPress** : Deployment à **2 réplicas**. Le code vient de l'image ; seul `wp-content/uploads` est sur un volume (ReadWriteOnce, partagé car il n'y a qu'un nœud) ;
+  - **clés et sels WordPress** : partagés par un Secret scellé. Sans cela, chaque réplica tire les siens au hasard et déconnecte les utilisateurs d'un Pod à l'autre ;
+  - **mise à jour progressive** : `maxUnavailable: 0`, `maxSurge: 1` ; `revisionHistoryLimit: 7` sur le Deployment et sur le StatefulSet ;
+  - **sondes** (readiness et liveness) : sur un fichier statique du Pod, délai de 3 s ;
+  - **accès** : Service NodePort 30080 sur le nœud (192.168.49.2), puis tunnel SSH depuis le Mac vers `http://localhost:8080`, l'adresse enregistrée par WordPress.
+- **Pourquoi** :
+  - deux Pods MariaDB sur un même volume corrompent les fichiers ; sur deux volumes, les données divergent. Une vraie haute disponibilité de base demande de la réplication (Galera, opérateur) **et** plusieurs nœuds ;
+  - sur un seul nœud, 99,99 % (environ 52 min d'arrêt par an) est de toute façon impossible. La note de la direction parle d'ailleurs de 99 % : les deux chiffres sont à clarifier avec la DSI ;
+  - le NodePort est déclaratif (décrit dans Git), contrairement à un `kubectl port-forward` ; le tunnel SSH chiffre le trafic jusqu'à la VM.
+- **Constaté** (tests du 2026-12-07) :
+  - validation par le serveur sans erreur ; 3 Pods prêts ;
+  - Secrets déchiffrés par le contrôleur (2 et 8 clés, annotation DSI reportée) ; volumes `Bound` ;
+  - version `ka1` visible dans le pied de page et dans l'en-tête `X-Kactus-Version` ;
+  - suppression forcée d'un Pod web : remplaçant créé aussitôt, et 20 réponses `200` sur 20 pendant le test.
+- **Correctif** (commit `4bbab3e`) : la readiness sur `/` suivait les redirections de WordPress, d'abord vers la page d'installation (qui appelle api.wordpress.org), puis vers l'adresse publique `localhost:8080`. Elle rendait les **deux** Pods « pas prêts » en même temps : site entier injoignable. Elle est désormais recentrée sur un fichier statique du Pod. Une sonde ne vérifie que ce que le Pod maîtrise.
+- **Écarté** :
+  - base en 2 réplicas (corruption ou divergence des données) ;
+  - Ingress (ingress-nginx est retiré depuis mars 2026, et nous n'avons pas de nom de domaine ; la Gateway API serait la piste en production) ;
+  - `port-forward` comme accès permanent (processus manuel, hors de Git).
+- **Limites** :
+  - haute disponibilité du **Pod**, pas du **nœud** (épreuve 3) ;
+  - pendant le remplacement, un seul Pod sert : la disponibilité est préservée, pas la capacité ;
+  - ne **jamais** forcer la suppression du Pod de la base : un StatefulSet garantit une seule instance par identité, et une suppression forcée peut en faire tourner deux sur le même volume ;
+  - base non sauvegardée pour l'instant (approfondissement) ;
+  - le site n'est joignable qu'à travers le tunnel, à l'adresse `http://localhost:8080`.
