@@ -1,0 +1,24 @@
+# Argo CD se gere lui-meme : sans cela, sa configuration serait figee,
+# car toute commande manuelle est interdite apres l'initialisation.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: argocd
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/Onikre35/kactus-iac.git
+    targetRevision: main
+    path: k8s/plateforme/argocd
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  revisionHistoryLimit: 7
+  syncPolicy:
+    automated:
+      prune: false
+      selfHeal: false
+    syncOptions:
+      # Les CRD d'Argo CD depassent la limite de 262 Ko de l'apply classique.
+      - ServerSideApply=true

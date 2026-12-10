@@ -1,0 +1,23 @@
+# Application racine : creee UNE seule fois a la main (bootstrap/05-argocd.sh),
+# puis geree par elle-meme, puisqu'elle figure dans ce dossier.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: racine
+  namespace: argocd
+  annotations:
+    dsi.kactus/dossier: KCT-2026-1911
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/Onikre35/kactus-iac.git
+    targetRevision: main
+    path: k8s/applications
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  revisionHistoryLimit: 7
+  syncPolicy:
+    automated:
+      prune: false     # cahier : synchronisation automatique "simple"
+      selfHeal: false  # cahier : sans auto-correction

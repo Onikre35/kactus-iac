@@ -1,0 +1,57 @@
+# Argo CD v3.6.4, installation standard (decision D10).
+# install.yaml est le fichier de l'editeur, copie TEL QUEL :
+#   https://raw.githubusercontent.com/argoproj/argo-cd/v3.6.4/manifests/install.yaml
+#   sha256 e26d1a14dac27b38af2929a6936954da00f00d4b9721acae37d2fd1c59b2f88d
+# Tous nos reglages sont ici, jamais dans install.yaml.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: argocd
+
+resources:
+  - namespace.yaml
+  - install.yaml
+
+# Reference du dossier DSI, sur chaque ressource.
+commonAnnotations:
+  dsi.kactus/dossier: KCT-2026-1911
+
+# Images epinglees par digest (liste multi-architecture, arm64 verifie le 2026-12-10).
+images:
+  - name: quay.io/argoproj/argocd # v3.6.4
+    digest: sha256:49f36ec5292e8009ef43e6404bdc123d59c0d52f992f9a6c9ec85e011a735121
+  - name: ghcr.io/dexidp/dex # v2.46.0
+    digest: sha256:933fcd3f523338c847b88ef84a7145fb2fcb7b9917f08418612afeaaa2001777
+  - name: public.ecr.aws/docker/library/redis # 8.10.1-alpine
+    digest: sha256:ef216d85ec44f4fdf7c0e6df2d1757a4734ed32fbb278cabd3181b5a27353b79
+
+patches:
+  # Parametrage DSI : 7 revisions d'historique (defaut Kubernetes : 10).
+  - target:
+      kind: Deployment
+    patch: |-
+      - op: add
+        path: /spec/revisionHistoryLimit
+        value: 7
+  - target:
+      kind: StatefulSet
+    patch: |-
+      - op: add
+        path: /spec/revisionHistoryLimit
+        value: 7
+  # SSO (Dex) et notifications : non utilises dans ce projet.
+  # 0 replica = moins de memoire et moins de surface d'attaque.
+  - target:
+      kind: Deployment
+      name: argocd-dex-server
+    patch: |-
+      - op: add
+        path: /spec/replicas
+        value: 0
+  - target:
+      kind: Deployment
+      name: argocd-notifications-controller
+    patch: |-
+      - op: add
+        path: /spec/replicas
+        value: 0

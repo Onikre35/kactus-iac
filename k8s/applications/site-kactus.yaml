@@ -1,0 +1,21 @@
+# Pas de finalizer : supprimer cette Application par erreur
+# ne supprime ni le site ni la base (protection des donnees).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: site-kactus
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/Onikre35/kactus-iac.git
+    targetRevision: main
+    path: k8s/site
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kactus-ka
+  revisionHistoryLimit: 7
+  syncPolicy:
+    automated:
+      prune: false
+      selfHeal: false
